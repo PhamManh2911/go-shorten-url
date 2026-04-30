@@ -14,6 +14,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 type ShortenUrlCreatePayload struct {
@@ -63,25 +64,54 @@ func main() {
 				w.Write([]byte("Invalid JSON"))
 				return
 			}
-			var shortenUrl string
 			for i := range 1000 {
 				hash := sha256.Sum256([]byte(payload.Url + fmt.Sprintf(":%d", i)))
-				shortenUrl = base64.StdEncoding.EncodeToString(hash[:])[:8]
+				shortenUrl := base64.StdEncoding.EncodeToString(hash[:])[:8]
+				lockKey := "lock:" + shortenUrl
+				// Using redis as distributed locking system
+				// Other way is creating whole database (with hashing id and empty url) for row locking
+				err := cacheClient.SetArgs(ctx, lockKey, 1, redis.SetArgs{Mode: "NX", TTL: time.Duration(10) * time.Second}).Err()
+
+				if err != nil {
+					if err == redis.Nil {
+						continue
+					}
+					w.WriteHeader(500)
+					w.Write([]byte("Something wrong with the cache"))
+					break
+				}
+
+				var result ShortenUrl
+				err = shortenUrlCollection.FindOne(ctx, bson.M{"_id": shortenUrl}).Decode(&result)
+
+				// The url hashing value already existed => continue probing
+				if err == nil {
+					cacheClient.Del(ctx, lockKey)
+					continue
+				}
+				if err != mongo.ErrNoDocuments {
+					w.WriteHeader(500)
+					w.Write([]byte("Something wrong with the database"))
+					break
+				}
+				// The url hashing value is not taken => write to database
+				newShortenUrl := &ShortenUrl{
+					Id:         shortenUrl,
+					Url:        payload.Url,
+					ClickCount: 0,
+				}
+				if _, err := shortenUrlCollection.InsertOne(ctx, newShortenUrl); err != nil {
+					w.WriteHeader(500)
+					w.Write([]byte("Failed to create shorten url"))
+					cacheClient.Del(ctx, lockKey)
+					break
+				}
+				cacheClient.Del(ctx, lockKey)
+				w.WriteHeader(201)
+				w.Write([]byte(payload.Url))
+
 				break
 			}
-			newShortenUrl := &ShortenUrl{
-				Id:         shortenUrl,
-				Url:        payload.Url,
-				ClickCount: 0,
-			}
-			_, err := shortenUrlCollection.InsertOne(ctx, newShortenUrl)
-			if err != nil {
-				w.WriteHeader(500)
-				w.Write([]byte("Failed to create shorten url"))
-				return
-			}
-			w.WriteHeader(201)
-			w.Write([]byte(payload.Url))
 		default:
 			w.WriteHeader(404)
 			w.Write([]byte("Un-support method"))
