@@ -2,6 +2,22 @@
 
 A high-performance URL shortener service built with **Golang**, designed for scalability and low latency. The system leverages **Redis** for distributed locking and caching, and **Kafka** for asynchronous event processing.
 
+* 🔗 Challenge link: [https://roadmap.sh/projects/url-shortening-service](https://roadmap.sh/projects/url-shortening-service)
+* 🎯 Goal: Build a scalable URL shortener covering real-world backend concerns such as:
+
+  * Concurrency handling
+  * Distributed systems design
+  * Caching strategies
+  * Asynchronous processing
+
+While the original challenge provides a baseline, this implementation extends it with:
+
+* Redis-based **distributed locking**
+* Redis **caching layer**
+* Kafka-based **event-driven click tracking (fire-and-forget)**
+* Production-oriented architecture considerations
+
+
 ## 🚀 Features
 
 * 🔐 **Distributed Locking (Redis)**
